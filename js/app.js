@@ -17,7 +17,7 @@ import { debugBiomeEdgeNoise } from './edge_noise.js';
 import { getPixelSceneCanvas, loadPixelSceneData, reloadPixelSceneCache, PIXEL_SCENE_DATA } from './pixel_scene_generation.js';
 import { addStaticPixelScenes } from './static_spawns.js';
 import { NollaPrng } from './nolla_prng.js';
-import { appSettings, updateSettings, updateSpellFlags, updateSpecialFlags } from './settings.js';
+import { appSettings, updateSettings, updateSettingsFromUI, updateSpellFlags, updateSpecialFlags, parseEwPeerSeed } from './settings.js';
 import { syncWorldWorkerData, getOrGenerateWorld, syncSettingsToWorldWorker, worldWorkerReady } from './world_manager.js';
 import { syncOverlayWorkerData, getOrGenerateOverlay, syncSettingsToOverlayWorker, recolorPixelScenes, invalidatePendingOverlays } from './overlay_manager.js';
 import { getBiomeModifiers, getStartingWeather } from './misc_generation.js';
@@ -341,6 +341,19 @@ export const app = {
 			window.history.replaceState({}, '', url.toString());
 			this.generate(true, true);
 		};
+
+		// Entangled Worlds
+		const onEwChange = () => {
+			this.updateEwUI();
+			this.saveSettings();
+			this.generate(true, true);
+		};
+		document.getElementById('ew-enabled').onchange = onEwChange;
+		document.getElementById('ew-peer-id').onchange = onEwChange;
+		document.getElementById('ew-peer-id').oninput = () => this.updateEwUI();
+		document.getElementById('ew-independent-perks').onchange = onEwChange;
+		document.getElementById('ew-same-loadout').onchange = onEwChange;
+		this.updateEwUI();
 
 		// Perk Controls
 		// TODO: For now I'm just going to do a full regen because syncing the worker threads is a pain
@@ -1464,6 +1477,7 @@ export const app = {
 
 		const seedVal = parseInt(document.getElementById('seed').value);
 		this.seed = seedVal;
+		updateSettingsFromUI(); // Perks are computed on this thread, so it needs the current EW settings too
 		const ngVal = parseInt(document.getElementById('ng').value);
 		this.ngPlusCount = ngVal;
 		this.pw = parseInt(document.getElementById('pw').value) || 0;
@@ -3044,6 +3058,23 @@ export const app = {
 		return null;
 	},
 
+	updateEwUI() {
+		const enabled = document.getElementById('ew-enabled').checked;
+		document.getElementById('ew-options').style.display = enabled ? '' : 'none';
+		const peerId = document.getElementById('ew-peer-id').value.trim();
+		const status = document.getElementById('ew-peer-id-status');
+		const offset = parseEwPeerSeed(peerId);
+		if (!enabled) {
+			status.textContent = '';
+		} else if (peerId === '') {
+			status.textContent = 'Enter your peer id, otherwise results match single player.';
+		} else if (offset === null) {
+			status.textContent = 'Invalid peer id: digits only (SteamID64).';
+		} else {
+			status.textContent = `RNG offset: x+${offset.x}, y+${offset.y}`;
+		}
+	},
+
 	saveSettings() {
 		const settings = {
 			//seed: document.getElementById('seed').value,
@@ -3076,6 +3107,10 @@ export const app = {
 			showEnemies: document.getElementById('show-enemy-spawns').checked,
 			enableHamisHints: document.getElementById('enable-hamis-hints').checked,
 			gameMode: document.getElementById('game-mode').value,
+			ewEnabled: document.getElementById('ew-enabled').checked,
+			ewPeerId: document.getElementById('ew-peer-id').value.trim(),
+			ewIndependentPerks: document.getElementById('ew-independent-perks').checked,
+			ewSameLoadout: document.getElementById('ew-same-loadout').checked,
 			spellFlags: appSettings.spellFlags,
 			//smallPois: document.getElementById('debug-small-pois').checked,
 			//fixHolyMountainEdgeNoise: document.getElementById('debug-fix-holy-mountain-edge-noise').checked,
@@ -3162,6 +3197,11 @@ export const app = {
 				document.getElementById('show-enemy-spawns').checked = settings.showEnemies || false;
 				document.getElementById('enable-hamis-hints').checked = settings.enableHamisHints || false;
 				document.getElementById('game-mode').value = settings.gameMode || 'normal';
+				document.getElementById('ew-enabled').checked = settings.ewEnabled || false;
+				document.getElementById('ew-peer-id').value = settings.ewPeerId || '';
+				document.getElementById('ew-independent-perks').checked = settings.ewIndependentPerks ?? true;
+				document.getElementById('ew-same-loadout').checked = settings.ewSameLoadout || false;
+				this.updateEwUI();
 				//document.getElementById('debug-small-pois').checked = settings.smallPois || false;
 				//document.getElementById('debug-fix-holy-mountain-edge-noise').checked = settings.fixHolyMountainEdgeNoise || false;
 				document.getElementById('exclude-edge-cases').checked = settings.excludeEdgeCases || false;

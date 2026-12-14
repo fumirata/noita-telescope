@@ -2,6 +2,7 @@ import { NollaPrng } from "./nolla_prng.js";
 import { GetRandomActionWithType } from "./spell_generator.js";
 import { MODIFIER, PROJECTILE, STATIC_PROJECTILE, UTILITY } from "./spells.js";
 import { getWorldSize, roundHalfOfEven, shuffleTable } from "./utils.js";
+import { getEwPerkSeedOffset } from "./settings.js";
 
 export const PERKS = [
   {
@@ -680,7 +681,8 @@ export function getPerkDeck(ws, ng, perkPickups={}, ignoreList=[], gameMode='nor
 	const DEFAULT_MAX_STACKABLE_PERK_COUNT = 128;
 
 	const prng = new NollaPrng(0);
-	prng.SetRandomSeed(ws + ng, 1, 2);
+	const ew = getEwPerkSeedOffset();
+	prng.SetRandomSeed(ws + ng, 1 + (ew?.x ?? 0), 2 + (ew?.y ?? 0));
 	let perkDeck = [];
 	let stackableDistances = {};
 	let stackableCount = {};

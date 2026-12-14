@@ -5,7 +5,7 @@ import { getDateAndTime, getWorldCenter, getWorldSize } from "./utils.js";
 import { generateWand, getWandType, spawnWandAltar } from "./wand_generation.js";
 import { roundHalfOfEven } from "./utils.js";
 import { createPotion } from "./potion_generation.js";
-import { appSettings } from "./settings.js";
+import { appSettings, getEwWandSeedOffset } from "./settings.js";
 
 // Eye Room
 
@@ -665,11 +665,15 @@ export function getStartingLoadout(ws, isDaily=false, gameMode='normal') {
     const x = 227;
     const y = -81;
     const prng = new NollaPrng(0);
+    // Entangled Worlds offsets the seeds in starting_wand(_daily).lua, starting_bomb_wand(_daily).lua and potion_starting.lua
+    const ew = getEwWandSeedOffset();
+    const ewX = ew?.x ?? 0;
+    const ewY = ew?.y ?? 0;
     if (!isDaily) {
-        prng.SetRandomSeed(ws, 0, -11);
+        prng.SetRandomSeed(ws, 0 + ewX, -11 + ewY);
     }
     else {
-        prng.SetRandomSeed(ws, 0, 0);
+        prng.SetRandomSeed(ws, 0 + ewX, 0 + ewY);
     }
     const wand = {
         type: 'wand',
@@ -708,10 +712,10 @@ export function getStartingLoadout(ws, isDaily=false, gameMode='normal') {
     wand['cards'] = cards;
 
     if (!isDaily) {
-        prng.SetRandomSeed(ws, -1, 0);
+        prng.SetRandomSeed(ws, -1 + ewX, 0 + ewY);
     }
     else {
-        prng.SetRandomSeed(ws, 0, 0);
+        prng.SetRandomSeed(ws, 0 + ewX, 0 + ewY);
     }
     const bomb_wand = {
         type: 'wand',
@@ -748,7 +752,7 @@ export function getStartingLoadout(ws, isDaily=false, gameMode='normal') {
 
     let potion = null;
     if (!isDaily) {
-        prng.SetRandomSeed(ws, -4.5, -4);
+        prng.SetRandomSeed(ws, -4.5 + ewX, -4 + ewY);
         let r = prng.Random(1, 100);
         let material = "unknown";
         if (r <= 65) {

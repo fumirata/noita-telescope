@@ -3,7 +3,7 @@ import { WAND_TYPES, PREMADE_WANDS } from "./wand_config.js";
 import { WAND_SPAWN_DATA, ALTAR_SPAWN_DATA } from "./spawn_config.js"
 import { generateUtilityBox } from "./utility_box_generation.js";
 import { generateGun } from "./gun_generation.js";
-import { appSettings } from "./settings.js";
+import { appSettings, getEwWandSeedOffset } from "./settings.js";
 import { roundHalfOfEven } from "./utils.js";
 
 export function createWand(ws, ng, x, y, wandType, addOffset, noMoreShuffle = false) {
@@ -191,7 +191,8 @@ if (WAND_DEBUG) {
 // Type is premade_1, premade_2, etc.
 function generateLevel1Wand(ws, ng, x, y, type) {
     const prng = new NollaPrng(0);
-    prng.SetRandomSeed(ws + ng, x, y);
+    const ew = getEwWandSeedOffset();
+    prng.SetRandomSeed(ws + ng, x + (ew?.x ?? 0), y + (ew?.y ?? 0));
     // Gets reload_time, fire_rate_wait, spread_degress, deck_capacity, mana_max from somewhere???
     // premade_x
     let index = parseInt(type.split('_')[1]) - 1;

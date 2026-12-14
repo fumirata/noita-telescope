@@ -32,6 +32,11 @@ export const appSettings = {
 	darksunGem: false,
 	sunState: false,
 	darksunState: false,
+	// Entangled Worlds (multiplayer mod)
+	ewEnabled: false,
+	ewPeerId: '',
+	ewIndependentPerks: true, // EW: "Have perk pools be independent of each other"
+	ewSameLoadout: false, // EW: "Players have the same starting loadout"
 	// UI related options are not included here, this is mainly for settings which the web workers will need
 }
 
@@ -68,8 +73,50 @@ export function updateSettingsFromUI() {
 		scalePoisWithZoom: document.getElementById('debug-pois-zoom')?.checked || false,
 		highlightPoiScale: parseFloat(document.getElementById('debug-highlight-poi-scale')?.value) || 1,
 		scaleHighlightedPoisWithZoom: document.getElementById('debug-highlight-pois-zoom')?.checked ?? true,
+		ewEnabled: document.getElementById('ew-enabled')?.checked ?? false,
+		ewPeerId: document.getElementById('ew-peer-id')?.value?.trim() ?? '',
+		ewIndependentPerks: document.getElementById('ew-independent-perks')?.checked ?? true,
+		ewSameLoadout: document.getElementById('ew-same-loadout')?.checked ?? false,
 	};
 	updateSettings(newSettings);
+}
+
+// Entangled Worlds derives a per-player RNG offset from the player's peer id
+// (quant.ew/init.lua, "ew_per_peer_seed"): the id is formatted as 16 hex digits
+// and two overlapping slices of it are read as numbers, string.sub(id, 8, 12)
+// and string.sub(id, 12). The peer id is the SteamID64 in Steam lobbies, or a
+// small integer in IP lobbies. Returns null if the id can't be parsed.
+export function parseEwPeerSeed(peerId) {
+	const text = String(peerId ?? '').trim();
+	if (!/^\d{1,20}$/.test(text)) return null;
+	const id = BigInt(text);
+	if (id > 0xFFFFFFFFFFFFFFFFn) return null;
+	const hex = id.toString(16).padStart(16, '0');
+	return {
+		x: parseInt(hex.substring(7, 12), 16),
+		y: parseInt(hex.substring(11), 16),
+	};
+}
+
+function getEwPeerSeed() {
+	if (!appSettings.ewEnabled) return null;
+	return parseEwPeerSeed(appSettings.ewPeerId);
+}
+
+// Offset added to SetRandomSeed(x, y) in procedural wand generation. EW's
+// rnd_wands system does this for every gun/procedural script unless the host
+// enabled "Players have the same starting loadout", despite the name it covers
+// all generated wands, not only the starting ones.
+export function getEwWandSeedOffset() {
+	if (appSettings.ewSameLoadout) return null;
+	return getEwPeerSeed();
+}
+
+// Offset added to the perk deck's SetRandomSeed(1, 2). EW's randomize_perks
+// system does this when "Have perk pools be independent of each other" is on.
+export function getEwPerkSeedOffset() {
+	if (!appSettings.ewIndependentPerks) return null;
+	return getEwPeerSeed();
 }
 
 export function updateSpellFlags(spells) {
