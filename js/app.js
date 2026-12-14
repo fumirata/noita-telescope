@@ -29,6 +29,9 @@ import { renderStars } from './star_decorations.js';
 import { getFungalShifts } from './fungal_shifts.js';
 import { pickAlchemyMaterials } from './alchemy.js';
 
+// Noita world seeds are unsigned 32-bit integers
+const MAX_SEED = 4294967295;
+
 function getPoiRadius(poi, zoom) {
 	let radius = POI_RADIUS;
 	if (poi.type === 'enemies' || poi.type === 'props') {
@@ -290,7 +293,7 @@ export const app = {
 		document.getElementById('seed').onchange = () => {
 			let value = parseInt(document.getElementById('seed').value);
 			if (!value || isNaN(value) || value < 0) value = 0;
-			else if (value > 2147483647) value = 2147483647;
+			else if (value > MAX_SEED) value = MAX_SEED;
 			document.getElementById('seed').value = value;
 			//this.saveSettings();
 			const url = new URL(window.location.href);
@@ -1703,7 +1706,7 @@ export const app = {
 		this.isDaily = false;
 		this.unlocksChanged = true;
 		let seedVal = parseInt(document.getElementById('seed').value);
-		if (seedVal == 2147483647) return false;
+		if (seedVal >= MAX_SEED) return false;
 		seedVal++;
 		document.getElementById('seed').value = seedVal;
 		this.saveSettings();
@@ -3270,7 +3273,7 @@ export const app = {
 			return Math.max(min, Math.min(max, parsed));
 		};
 
-		const seedInt = await parseParam('seed', 0, 2147483647);
+		const seedInt = await parseParam('seed', 0, MAX_SEED);
 		const ngInt = await parseParam('ng', 0, 28);
 
 		let gameMode = 'normal';
