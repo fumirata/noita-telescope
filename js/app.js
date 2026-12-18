@@ -339,6 +339,7 @@ export const app = {
 				url.searchParams.delete('gamemode');
 			}
 			window.history.replaceState({}, '', url.toString());
+			this.saveSettings();
 			this.generate(true, true);
 		};
 
@@ -3165,9 +3166,33 @@ export const app = {
 				settings[`unlock_${unlock}`] = unlockSettings[unlock];
 			}
 		}
+		// Remember the last world, so opening the page without a seed in the URL brings it back.
+		// Kept out of updateSettings above: the workers get the seed with each request instead.
+		const seedText = document.getElementById('seed').value;
+		if (this.isDaily) {
+			settings.lastSeed = 'daily';
+		} else if (seedText !== '' && !Number.isNaN(Number.parseInt(seedText, 10))) {
+			settings.lastSeed = Number.parseInt(seedText, 10);
+		} else {
+			// Nothing entered yet (settings saved during startup): keep the stored seed
+			settings.lastSeed = this.getStoredLastWorld()?.lastSeed;
+		}
+		if (settings.lastSeed !== undefined) {
+			settings.lastNgPlusCount = Number.parseInt(document.getElementById('ng').value, 10) || 0;
+		}
 		localStorage.setItem('noitaTelescopeSettings', JSON.stringify(settings));
 		console.log("Settings saved.");
 		//console.log(settings);
+	},
+
+	getStoredLastWorld() {
+		try {
+			const settings = JSON.parse(localStorage.getItem('noitaTelescopeSettings') || '{}');
+			if (settings.lastSeed === undefined || settings.lastSeed === null) return null;
+			return { lastSeed: settings.lastSeed, lastNgPlusCount: settings.lastNgPlusCount ?? 0, gameMode: settings.gameMode };
+		} catch (e) {
+			return null;
+		}
 	},
 
 	loadSettings() {
@@ -3301,7 +3326,14 @@ export const app = {
 		const query = params.get('q');
 		if (query !== null) document.getElementById('search-input').value = query;
 		this.pendingURLSearch = null;
-		if (!params.has('seed')) return;
+		if (!params.has('seed')) {
+			// No seed in the URL: reopen the world from last time, if any
+			const last = this.getStoredLastWorld();
+			if (!last) return;
+			params.set('seed', String(last.lastSeed));
+			params.set('ng', String(last.lastNgPlusCount));
+			if (last.gameMode === 'nightmare') params.set('gamemode', 'nightmare');
+		}
 		// Module workers can still be loading their imports when a cached page
 		// is ready to generate. Wait for the handler before sending seed/search data.
 		if (query?.trim()) await Promise.all([searchWorkerReady, worldWorkerReady]);
