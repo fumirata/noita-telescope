@@ -34,7 +34,7 @@ export const appSettings = {
 	darksunState: false,
 	// Entangled Worlds (multiplayer mod)
 	ewEnabled: false,
-	ewPeerId: '',
+	ewPeerIds: '', // One player per line: "<peer id> [name]", the first line is you
 	ewIndependentPerks: true, // EW: "Have perk pools be independent of each other"
 	ewSameLoadout: false, // EW: "Players have the same starting loadout"
 	// UI related options are not included here, this is mainly for settings which the web workers will need
@@ -74,7 +74,7 @@ export function updateSettingsFromUI() {
 		highlightPoiScale: parseFloat(document.getElementById('debug-highlight-poi-scale')?.value) || 1,
 		scaleHighlightedPoisWithZoom: document.getElementById('debug-highlight-pois-zoom')?.checked ?? true,
 		ewEnabled: document.getElementById('ew-enabled')?.checked ?? false,
-		ewPeerId: document.getElementById('ew-peer-id')?.value?.trim() ?? '',
+		ewPeerIds: document.getElementById('ew-peer-ids')?.value ?? '',
 		ewIndependentPerks: document.getElementById('ew-independent-perks')?.checked ?? true,
 		ewSameLoadout: document.getElementById('ew-same-loadout')?.checked ?? false,
 	};
@@ -98,25 +98,83 @@ export function parseEwPeerSeed(peerId) {
 	};
 }
 
-function getEwPeerSeed() {
-	if (!appSettings.ewEnabled) return null;
-	return parseEwPeerSeed(appSettings.ewPeerId);
+// Parses the player list: one player per line, "<peer id>" optionally followed
+// by a name ("76561198000000000 Alice"). Blank lines are skipped. Returns the
+// valid players, in order, and the lines that could not be read.
+export function parseEwPlayers(text) {
+	const players = [];
+	const invalid = [];
+	const seen = new Set();
+	for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+		const line = rawLine.trim();
+		if (line === '') continue;
+		const match = line.match(/^(\d+)(?:[\s,;:]+(.*))?$/);
+		const offset = match ? parseEwPeerSeed(match[1]) : null;
+		if (!offset) {
+			invalid.push(line);
+			continue;
+		}
+		const id = match[1];
+		if (seen.has(id)) continue;
+		seen.add(id);
+		const name = match[2]?.trim() || '';
+		players.push({ id, name, label: name || `…${id.slice(-6)}`, x: offset.x, y: offset.y });
+	}
+	return { players, invalid };
 }
 
-// Offset added to SetRandomSeed(x, y) in procedural wand generation. EW's
-// rnd_wands system does this for every gun/procedural script unless the host
-// enabled "Players have the same starting loadout", despite the name it covers
-// all generated wands, not only the starting ones.
+function getEwPlayers() {
+	if (!appSettings.ewEnabled) return [];
+	return parseEwPlayers(appSettings.ewPeerIds).players;
+}
+
+// The players whose wands to generate, you first. Empty when wands are not
+// per player. EW's rnd_wands system adds each player's offset to
+// SetRandomSeed(x, y) in every gun/procedural script unless the host enabled
+// "Players have the same starting loadout"; despite the name, that covers all
+// generated wands, not only the starting ones. In multiplayer, a wand in an
+// area another player loaded first comes from that player's game, so it
+// matches their offset instead of yours.
+export function getEwWandPlayers() {
+	if (appSettings.ewSameLoadout) return [];
+	return getEwPlayers();
+}
+
+// Runs generate(offset) once per player and returns your wand, with the other
+// players' versions of it in wand.ewVariants. offset is null outside EW.
+export function generateForEwPlayers(generate) {
+	const players = getEwWandPlayers();
+	if (players.length === 0) return generate(null);
+	const wand = generate(players[0]);
+	wand.ewPlayer = players[0].label;
+	if (players.length > 1) {
+		wand.ewVariants = players.slice(1).map(player => {
+			const variant = generate(player);
+			variant.ewPlayer = player.label;
+			return variant;
+		});
+	}
+	return wand;
+}
+
+// Applies fn to a wand and to every player's version of it.
+export function forEachEwVariant(wand, fn) {
+	if (!wand) return;
+	fn(wand);
+	for (const variant of wand.ewVariants ?? []) fn(variant);
+}
+
+// Your own wand offset, for items only you get (the starting loadout).
 export function getEwWandSeedOffset() {
-	if (appSettings.ewSameLoadout) return null;
-	return getEwPeerSeed();
+	return getEwWandPlayers()[0] ?? null;
 }
 
-// Offset added to the perk deck's SetRandomSeed(1, 2). EW's randomize_perks
-// system does this when "Have perk pools be independent of each other" is on.
+// Offset added to the perk deck's SetRandomSeed(1, 2), for your own perks. EW's
+// randomize_perks system does this when "Have perk pools be independent of
+// each other" is on.
 export function getEwPerkSeedOffset() {
 	if (!appSettings.ewIndependentPerks) return null;
-	return getEwPeerSeed();
+	return getEwPlayers()[0] ?? null;
 }
 
 export function updateSpellFlags(spells) {

@@ -13,7 +13,7 @@ import { getBiomeAtWorldCoordinates, roundHalfOfEven } from './utils.js';
 import { getDragonDrops } from './misc_generation.js';
 import { BIOME_ENEMY_MAP, TOWER_ENEMIES } from './enemy_config.js';
 // Switching to using app settings instead?
-import { appSettings } from './settings.js';
+import { appSettings, forEachEwVariant } from './settings.js';
 
 // Only these spawn functions are remapped through the wobbled biome after applying edge noise.
 // TODO: Are there any others missing?
@@ -736,9 +736,7 @@ export function spawnSwitch(biomeData, biomeName, functionIndex, ws, ng, x, y, s
 					let px = roundHalfOfEven(entities[entities.length-1].x);
 					let py = roundHalfOfEven(entities[entities.length-1].y);
 					const wand = generateWand(ws, ng, px, py, "wand_level_03", perks);
-					if (wand) {
-						wand['name'] = "Taikasauva";
-					}
+					forEachEwVariant(wand, w => { w['name'] = "Taikasauva"; });
 					// This would be more consistent with what is actually happening, the wand ghost enemy holds the wand,
 					// However it just ends up looking confusing because the icon for the wand ghost is the same as the summon taikasauva spell
 					// and also it makes searching for that spell more difficult

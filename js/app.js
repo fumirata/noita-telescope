@@ -17,7 +17,7 @@ import { debugBiomeEdgeNoise } from './edge_noise.js';
 import { getPixelSceneCanvas, loadPixelSceneData, reloadPixelSceneCache, PIXEL_SCENE_DATA } from './pixel_scene_generation.js';
 import { addStaticPixelScenes } from './static_spawns.js';
 import { NollaPrng } from './nolla_prng.js';
-import { appSettings, updateSettings, updateSettingsFromUI, updateSpellFlags, updateSpecialFlags, parseEwPeerSeed } from './settings.js';
+import { appSettings, updateSettings, updateSettingsFromUI, updateSpellFlags, updateSpecialFlags, parseEwPlayers } from './settings.js';
 import { syncWorldWorkerData, getOrGenerateWorld, syncSettingsToWorldWorker, worldWorkerReady } from './world_manager.js';
 import { syncOverlayWorkerData, getOrGenerateOverlay, syncSettingsToOverlayWorker, recolorPixelScenes, invalidatePendingOverlays } from './overlay_manager.js';
 import { getBiomeModifiers, getStartingWeather } from './misc_generation.js';
@@ -349,8 +349,12 @@ export const app = {
 			this.generate(true, true);
 		};
 		document.getElementById('ew-enabled').onchange = onEwChange;
-		document.getElementById('ew-peer-id').onchange = onEwChange;
-		document.getElementById('ew-peer-id').oninput = () => this.updateEwUI();
+		document.getElementById('ew-peer-ids').onchange = onEwChange;
+		// Save while typing too, so the ids are kept even if the page is closed before the box loses focus
+		document.getElementById('ew-peer-ids').oninput = () => {
+			this.updateEwUI();
+			this.saveSettings();
+		};
 		document.getElementById('ew-independent-perks').onchange = onEwChange;
 		document.getElementById('ew-same-loadout').onchange = onEwChange;
 		this.updateEwUI();
@@ -3061,18 +3065,24 @@ export const app = {
 	updateEwUI() {
 		const enabled = document.getElementById('ew-enabled').checked;
 		document.getElementById('ew-options').style.display = enabled ? '' : 'none';
-		const peerId = document.getElementById('ew-peer-id').value.trim();
 		const status = document.getElementById('ew-peer-id-status');
-		const offset = parseEwPeerSeed(peerId);
+		const { players, invalid } = parseEwPlayers(document.getElementById('ew-peer-ids').value);
 		if (!enabled) {
 			status.textContent = '';
-		} else if (peerId === '') {
-			status.textContent = 'Enter your peer id, otherwise results match single player.';
-		} else if (offset === null) {
-			status.textContent = 'Invalid peer id: digits only (SteamID64).';
-		} else {
-			status.textContent = `RNG offset: x+${offset.x}, y+${offset.y}`;
+			return;
 		}
+		const lines = [];
+		if (players.length === 0) {
+			lines.push('Enter your peer id, otherwise results match single player.');
+		} else {
+			players.forEach((player, i) => {
+				lines.push(`${i === 0 ? 'You' : 'Player'}: ${player.label} (offset x+${player.x}, y+${player.y})`);
+			});
+		}
+		for (const line of invalid) {
+			lines.push(`Ignored, not a peer id: ${line}`);
+		}
+		status.textContent = lines.join('\n');
 	},
 
 	saveSettings() {
@@ -3108,7 +3118,7 @@ export const app = {
 			enableHamisHints: document.getElementById('enable-hamis-hints').checked,
 			gameMode: document.getElementById('game-mode').value,
 			ewEnabled: document.getElementById('ew-enabled').checked,
-			ewPeerId: document.getElementById('ew-peer-id').value.trim(),
+			ewPeerIds: document.getElementById('ew-peer-ids').value,
 			ewIndependentPerks: document.getElementById('ew-independent-perks').checked,
 			ewSameLoadout: document.getElementById('ew-same-loadout').checked,
 			spellFlags: appSettings.spellFlags,
@@ -3198,7 +3208,7 @@ export const app = {
 				document.getElementById('enable-hamis-hints').checked = settings.enableHamisHints || false;
 				document.getElementById('game-mode').value = settings.gameMode || 'normal';
 				document.getElementById('ew-enabled').checked = settings.ewEnabled || false;
-				document.getElementById('ew-peer-id').value = settings.ewPeerId || '';
+				document.getElementById('ew-peer-ids').value = settings.ewPeerIds ?? settings.ewPeerId ?? ''; // ewPeerId: single id saved by older versions
 				document.getElementById('ew-independent-perks').checked = settings.ewIndependentPerks ?? true;
 				document.getElementById('ew-same-loadout').checked = settings.ewSameLoadout || false;
 				this.updateEwUI();

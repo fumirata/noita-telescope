@@ -4,13 +4,16 @@ import { GetRandomActionWithType } from "./spell_generator.js";
 import { clamp, shuffleTable, roundHalfOfEven } from "./utils.js";
 import { PROJECTILE, STATIC_PROJECTILE, MODIFIER, DRAW_MANY } from "./spells.js";
 import { generateGreatChestStandalone } from "./chest_generation.js";
-import { getEwWandSeedOffset } from "./settings.js";
+import { generateForEwPlayers } from "./settings.js";
 
 export function generateGun(worldSeed, ngPlusCount, wandType, cost, level, force_unshuffle, x, y, noMoreShuffle = false) {
+    return generateForEwPlayers(ew => generateGunWithOffset(worldSeed, ngPlusCount, wandType, cost, level, force_unshuffle, x, y, noMoreShuffle, ew));
+}
+
+function generateGunWithOffset(worldSeed, ngPlusCount, wandType, cost, level, force_unshuffle, x, y, noMoreShuffle, ew) {
     let gun = {};
     const prng = new NollaPrng(0);
     // Entangled Worlds offsets only this seed; the spell picks below keep the real x, y
-    const ew = getEwWandSeedOffset();
     prng.SetRandomSeed(worldSeed+ngPlusCount, x + (ew?.x ?? 0), y + (ew?.y ?? 0));
     
     gun['x'] = x;

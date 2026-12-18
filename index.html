@@ -748,9 +748,9 @@
 
         <label class="debug-opt" title="Entangled Worlds multiplayer mod. Wands and perks depend on each player's peer id, so enter your own."><input type="checkbox" id="ew-enabled"> Entangled Worlds</label>
         <div id="ew-options" style="display: none; margin-left: 20px;">
-            <label title="Your EW peer id: your SteamID64 (17 digits, e.g. 76561198000000000) in Steam lobbies, or the small player number in IP lobbies.">Peer ID (SteamID64)</label>
-            <input type="text" id="ew-peer-id" inputmode="numeric" placeholder="7656119..." autocomplete="off">
-            <div id="ew-peer-id-status" style="font-size: 0.85em;"></div>
+            <label title="One player per line: the EW peer id, optionally followed by a name. The peer id is the SteamID64 (17 digits) in Steam lobbies, or the small player number in IP lobbies. Put yourself on the first line; your perks and starting loadout use it. A wand in an area another player loaded first comes from their game, so wands show every player's version.">Players (SteamID64 + name, you first)</label>
+            <textarea id="ew-peer-ids" rows="3" placeholder="76561198000000000 me&#10;76561198000000001 friend" autocomplete="off" spellcheck="false" style="width: 100%; box-sizing: border-box; resize: vertical; font-family: monospace; font-size: 12px;"></textarea>
+            <div id="ew-peer-id-status" style="font-size: 0.85em; white-space: pre-line;"></div>
             <label class="debug-opt" title="EW host setting. When on (default), each player gets a different perk order."><input type="checkbox" id="ew-independent-perks" checked> Perk pools independent of each other</label>
             <label class="debug-opt" title="EW host setting. When off (default), every procedurally generated wand differs per player, not only the starting ones."><input type="checkbox" id="ew-same-loadout"> Players have the same starting loadout</label>
         </div>

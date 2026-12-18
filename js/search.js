@@ -349,7 +349,13 @@ export async function performLocalSearch(mode, radius, startX, startY) {
 	console.log(`Local search completed in ${((t1 - t0)/1000).toFixed(3)} s with ${search.results.length} results.`);
 }
 
+// With Entangled Worlds and several players, a wand matches if any player's version of it does
 function checkWandMatch(w, f) {
+	if (checkSingleWandMatch(w, f)) return true;
+	return (w.ewVariants ?? []).some(variant => checkSingleWandMatch(variant, f));
+}
+
+function checkSingleWandMatch(w, f) {
 	const length = w.tip.x - w.grip.x;
 	
 	// Stat filters

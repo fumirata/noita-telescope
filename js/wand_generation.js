@@ -3,7 +3,7 @@ import { WAND_TYPES, PREMADE_WANDS } from "./wand_config.js";
 import { WAND_SPAWN_DATA, ALTAR_SPAWN_DATA } from "./spawn_config.js"
 import { generateUtilityBox } from "./utility_box_generation.js";
 import { generateGun } from "./gun_generation.js";
-import { appSettings, getEwWandSeedOffset } from "./settings.js";
+import { appSettings, generateForEwPlayers, forEachEwVariant } from "./settings.js";
 import { roundHalfOfEven } from "./utils.js";
 
 export function createWand(ws, ng, x, y, wandType, addOffset, noMoreShuffle = false) {
@@ -14,10 +14,12 @@ export function createWand(ws, ng, x, y, wandType, addOffset, noMoreShuffle = fa
         wandY += 683;
     }
     let wand = generateGun(ws, ng, wandType['type'], wandType['cost'], wandType['level'], wandType['force_unshuffle'], wandX, wandY, noMoreShuffle);
-    wand['x'] = wandX;
-    wand['y'] = wandY;
-    wand['type'] = 'wand';
-    wand['item'] = 'wand';
+    forEachEwVariant(wand, w => {
+        w['x'] = wandX;
+        w['y'] = wandY;
+        w['type'] = 'wand';
+        w['item'] = 'wand';
+    });
     return wand;
 }
 
@@ -53,10 +55,12 @@ export function generateWand(ws, ng, x, y, wandTypeName, perks={}) {
 	else {
 		wand = generateGun(ws, ng, wandType['type'], wandType['cost'], wandType['level'], wandType['force_unshuffle'], x, y, noMoreShuffle);
 	}
-	wand['x'] = x;
-	wand['y'] = y;
-	wand['type'] = 'wand';
-	wand['item'] = 'wand';
+	forEachEwVariant(wand, w => {
+		w['x'] = x;
+		w['y'] = y;
+		w['type'] = 'wand';
+		w['item'] = 'wand';
+	});
 	return wand;
 }
 
@@ -190,8 +194,11 @@ if (WAND_DEBUG) {
 
 // Type is premade_1, premade_2, etc.
 function generateLevel1Wand(ws, ng, x, y, type) {
+    return generateForEwPlayers(ew => generateLevel1WandWithOffset(ws, ng, x, y, type, ew));
+}
+
+function generateLevel1WandWithOffset(ws, ng, x, y, type, ew) {
     const prng = new NollaPrng(0);
-    const ew = getEwWandSeedOffset();
     prng.SetRandomSeed(ws + ng, x + (ew?.x ?? 0), y + (ew?.y ?? 0));
     // Gets reload_time, fire_rate_wait, spread_degress, deck_capacity, mana_max from somewhere???
     // premade_x
@@ -344,62 +351,64 @@ export function spawnSpecialWand(ws, ng, x, y, type) {
     if (type === 'varpuluuta') {
         wandType = 'wand_level_05_better';
     }
-    let wand = generateWand(ws, ng, wandX, wandY, wandType);
-    if (type === 'ruusu') {
-        wand['name'] = 'Ruusu';
-        wand['sprite'] = 'custom/plant_01';
-        wand['grip'] = {x: 0, y: 0};
-        wand['tip'] = {x: 16, y: 0};
-    }
-    // Note that these wands can end up with 2 always casts.
-    if (type === 'kiekurakeppi') {
-        wand['name'] = 'Kiekurakeppi';
-        wand['sprite'] = 'custom/wood_01';
-        wand['always_casts'].push('KNOCKBACK');
-        wand['grip'] = {x: 0, y: 0};
-        wand['tip'] = {x: 14, y: 0};
-    }
-    if (type === 'valtikka') {
-        wand['name'] = 'Valtikka';
-        wand['sprite'] = 'custom/scepter_01';
-        wand['always_casts'].push('PIERCING_SHOT');
-        wand['grip'] = {x: 0, y: 0};
-        wand['tip'] = {x: 16, y: 0};
-    }
-    if (type === 'vasta') {
-        wand['name'] = wand['name'].substring(0, wand['name'].length-5) + ' Vasta';
-        wand['sprite'] = 'custom/vasta';
-        wand['always_casts'].push('HITFX_CRITICAL_WATER');
-        wand['grip'] = {x: 0, y: 0};
-        wand['tip'] = {x: 18, y: 0};
-    }
-    if (type === 'vihta') {
-        wand['name'] = wand['name'].substring(0, wand['name'].length-5) + ' Vihta';
-        wand['sprite'] = 'custom/vihta';
-        wand['always_casts'].push('HITFX_EXPLOSION_ALCOHOL');
-        wand['grip'] = {x: 0, y: 0};
-        wand['tip'] = {x: 17, y: 0};
-    }
-    if (type === 'arpaluu') {
-        wand['name'] = 'Arpaluu';
-        wand['sprite'] = 'custom/skull_01';
-        wand['always_casts'].push('EXPLOSION_REMOVE');
-        wand['grip'] = {x: 0, y: 0};
-        wand['tip'] = {x: 21, y: 0};
-    }
-    if (type === 'varpuluuta') {
-        wand['name'] = wand['name'].substring(0, wand['name'].length-5) + ' Varpuluuta';
-        wand['sprite'] = 'custom/plant_02';
-        wand['grip'] = {x: 0, y: 0};
-        wand['tip'] = {x: 22, y: 0};
-    }
-    wand['x'] = wandX;
-    wand['y'] = wandY;
-    wand['r'] = 0;
-    wand['type'] = 'wand';
-    wand['item'] = 'wand';
-    //console.log(`Spawned special wand ${wand['name']} at (${wandX}, ${wandY}): `, wand);
-    return wand;
+    const result = generateWand(ws, ng, wandX, wandY, wandType);
+    // Every player's version of the wand gets the same special name, sprite and always cast
+    forEachEwVariant(result, wand => {
+        if (type === 'ruusu') {
+            wand['name'] = 'Ruusu';
+            wand['sprite'] = 'custom/plant_01';
+            wand['grip'] = {x: 0, y: 0};
+            wand['tip'] = {x: 16, y: 0};
+        }
+        // Note that these wands can end up with 2 always casts.
+        if (type === 'kiekurakeppi') {
+            wand['name'] = 'Kiekurakeppi';
+            wand['sprite'] = 'custom/wood_01';
+            wand['always_casts'].push('KNOCKBACK');
+            wand['grip'] = {x: 0, y: 0};
+            wand['tip'] = {x: 14, y: 0};
+        }
+        if (type === 'valtikka') {
+            wand['name'] = 'Valtikka';
+            wand['sprite'] = 'custom/scepter_01';
+            wand['always_casts'].push('PIERCING_SHOT');
+            wand['grip'] = {x: 0, y: 0};
+            wand['tip'] = {x: 16, y: 0};
+        }
+        if (type === 'vasta') {
+            wand['name'] = wand['name'].substring(0, wand['name'].length-5) + ' Vasta';
+            wand['sprite'] = 'custom/vasta';
+            wand['always_casts'].push('HITFX_CRITICAL_WATER');
+            wand['grip'] = {x: 0, y: 0};
+            wand['tip'] = {x: 18, y: 0};
+        }
+        if (type === 'vihta') {
+            wand['name'] = wand['name'].substring(0, wand['name'].length-5) + ' Vihta';
+            wand['sprite'] = 'custom/vihta';
+            wand['always_casts'].push('HITFX_EXPLOSION_ALCOHOL');
+            wand['grip'] = {x: 0, y: 0};
+            wand['tip'] = {x: 17, y: 0};
+        }
+        if (type === 'arpaluu') {
+            wand['name'] = 'Arpaluu';
+            wand['sprite'] = 'custom/skull_01';
+            wand['always_casts'].push('EXPLOSION_REMOVE');
+            wand['grip'] = {x: 0, y: 0};
+            wand['tip'] = {x: 21, y: 0};
+        }
+        if (type === 'varpuluuta') {
+            wand['name'] = wand['name'].substring(0, wand['name'].length-5) + ' Varpuluuta';
+            wand['sprite'] = 'custom/plant_02';
+            wand['grip'] = {x: 0, y: 0};
+            wand['tip'] = {x: 22, y: 0};
+        }
+        wand['x'] = wandX;
+        wand['y'] = wandY;
+        wand['r'] = 0;
+        wand['type'] = 'wand';
+        wand['item'] = 'wand';
+    });
+    return result;
 }
 
 const nightmareExceptions = [

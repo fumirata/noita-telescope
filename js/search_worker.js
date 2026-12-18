@@ -36,7 +36,13 @@ let RARE_SPRITE_T6NS_SEEDS = null;
 let RARE_SPRITE_T10NS_SEEDS = null;
 let RARE_SPRITE_EOE_SEEDS = null;
 
+// With Entangled Worlds and several players, a wand matches if any player's version of it does
 function checkWandMatch(w, f) {
+	if (checkSingleWandMatch(w, f)) return true;
+	return (w.ewVariants ?? []).some(variant => checkSingleWandMatch(variant, f));
+}
+
+function checkSingleWandMatch(w, f) {
 	const length = w.tip.x - w.grip.x;
 	
 	// Stat filters

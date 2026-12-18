@@ -131,7 +131,24 @@ function generateFooterHtml(hit) {
 	`;
 }
 
+// With Entangled Worlds and several players, a wand spot can hold any player's
+// version of the wand (whoever's game loaded it first), so show all of them.
 function generateWandHtml(wand) {
+	if (!wand.ewVariants || wand.ewVariants.length === 0) return generateSingleWandHtml(wand);
+	const versions = [wand, ...wand.ewVariants];
+	return versions.map((version, i) => `
+		<div style="margin: ${i === 0 ? '0' : '12px'} 0 6px; padding: 2px 6px; background: #2a2a2a; border-left: 3px solid ${i === 0 ? '#e0b050' : '#6a9fd8'}; font-size: 13px;">
+			EW version: <b>${escapeHtml(version.ewPlayer ?? '')}</b>${i === 0 ? ' (you)' : ''}
+		</div>
+		${generateSingleWandHtml(i === 0 ? version : { ...version, count: wand.count })}
+	`).join('');
+}
+
+function escapeHtml(text) {
+	return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+function generateSingleWandHtml(wand) {
 	const length = wand.tip.x - wand.grip.x;
 	const tipOffset = wand.tip.y - wand.grip.y;
 	const tipOffsetText = `${tipOffset != 0 ? ' | Offset ' + tipOffset : ''}`;
