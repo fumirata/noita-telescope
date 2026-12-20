@@ -28,6 +28,7 @@ import { setupProgressUI, updateUsedSpellProgress } from './progress.js';
 import { renderStars } from './star_decorations.js';
 import { getFungalShifts } from './fungal_shifts.js';
 import { pickAlchemyMaterials } from './alchemy.js';
+import { initMarks, drawMarks, renderMarksList, updateTooltipMarkButton } from './marks.js';
 
 // Noita world seeds are unsigned 32-bit integers
 const MAX_SEED = 4294967295;
@@ -184,6 +185,7 @@ export const app = {
 
 		this.initUnlocks();
 		this.initRegions();
+		initMarks(this);
 		// Wow do I hate async/await
 		this.preload().then(async () => await this.loadFromURLParams());
 
@@ -741,6 +743,7 @@ export const app = {
 		});
 
 		this.canvas.onmousedown = e => {
+			if (e.button === 2) return; // Right click is for marks
 			// Hit moved to mouseup to avoid drag issues
 			this.drag.on = true; 
 			this.drag.startX = e.clientX;
@@ -752,6 +755,8 @@ export const app = {
 		window.onmouseup = (e) => {
 			this.drag.on = false; 
 			e.stopPropagation();
+			// Right click is for marks; clicks inside the tooltip (e.g. its mark button) shouldn't unpin it
+			if (e.button === 2 || e.target.closest?.('#tooltip')) return;
 			// Check if dragged
 			if (Math.abs(e.clientX - this.drag.startX) > 5 || Math.abs(e.clientY - this.drag.startY) > 5) {
 				// Finished dragging
@@ -766,6 +771,7 @@ export const app = {
 					const tip = document.getElementById('tooltip');
 					updateTooltip(e, hit, tip);
 					toggleTooltipPinned(tip, true);
+					updateTooltipMarkButton();
 					pinchange = true;
 					this.zoomPixel = null; // Clear zoom pixel when clicking off a PoI
 
@@ -1489,6 +1495,7 @@ export const app = {
 		this.pwVertical = parseInt(document.getElementById('pw-vertical').value) || 0;
 		this.isNGP = ngVal > 0;
 		this.gameMode = document.getElementById('game-mode').value;
+		renderMarksList(); // Marks are per seed
 
 		if (tiles) {
 			// Reset existing tile and spawn data since we're doing a full generation, and we don't want old data hanging around
@@ -2958,6 +2965,9 @@ export const app = {
 			}
 		}
 
+		// User marks, on top of the PoIs
+		drawMarks(this.ctx);
+
 		if (this.zoomPixel) {
 			const zoomPixelX = this.zoomPixel.x - (this.pw * 512 * getWorldSize(this.isNGP, this.gameMode)) + getWorldCenter(this.isNGP, this.gameMode) * 512;
 			const zoomPixelY = this.zoomPixel.y + 14 * 512 - (this.pwVertical * 24576);
@@ -3034,6 +3044,7 @@ export const app = {
 		
 		updateTooltip(null, poi, tip); 
 		toggleTooltipPinned(tip, true);
+		updateTooltipMarkButton();
 	},
 
 	async getDailyRunSeed() {
