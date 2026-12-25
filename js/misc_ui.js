@@ -482,7 +482,6 @@ export function getPerkSimulationState() {
         selectedPerks: structuredClone(uiSelectedPerks),
         pwIndex: currentPwIndex,
         lotteryCount: perkLotteryCount,
-        showAllAlwaysCasts,
         perkPickups: structuredClone(perkPickups),
     };
 }
@@ -503,7 +502,7 @@ export function updatePerksState(seed, ng, pwIndex = 0, newPerkPickups = {}, new
     gameMode = newGameMode;
     currentPwIndex = retainTakenPerks ? 0 : (savedState?.pwIndex ?? pwIndex);
     perkLotteryCount = savedState?.lotteryCount ?? lotteryCount;
-    showAllAlwaysCasts = savedState?.showAllAlwaysCasts ?? false;
+    showAllAlwaysCasts = document.getElementById('show-always-casts')?.checked ?? false; // Saved in the profile
     pwRerolls = savedState ? structuredClone(savedState.pwRerolls) : {};
     uiSelectedPerks = savedState && !retainTakenPerks ? structuredClone(savedState.selectedPerks) : {};
     perkPickups = structuredClone(savedState?.perkPickups ?? newPerkPickups);

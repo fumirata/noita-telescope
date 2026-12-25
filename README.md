@@ -23,7 +23,7 @@ A web-based seed analyzer for [Noita](https://noitagame.com/), including a detai
 	- **Region Toggles:** Selectively generate specific biomes or only biomes with useful objects to save performance. Can be used to disable regions you don't want to search.
 	- **Exclude Cosmetic Pixel Scenes:** Can be toggled to not generate pixel scenes without items in them, to save a bit of time while searching.
 	- **Accessibility Mode:** Changes the PoIs to more intuitive shapes if the colors alone don't distinguish them well enough. Might change this to be the default if people prefer it.
-	- **Local Storage for Settings:** Most settings are saved between reloads.
+	- **Profiles:** All settings, including the search filters and the last opened seed, are saved in the browser to the selected profile as you change them. Create, copy, rename, delete and switch between profiles at the top of the settings, for example to keep separate unlocks for different saves or players.
 - **Special Biomes:** Includes spells, wands, and pacifist chests from Holy Mountains, wand spawns from the Meditation Cube, the secret snowy chamber, and the robot egg, and spell spawns from the Hiisi hourglass shop, the Eye Room, and the static heaven and hell shops, as well as the custom wands. Note that some drops are frame-dependent and not just seed dependent, so they cannot be predicted here. Examples include the coral chest, the dark chest, the tower wands, and the experimental wands.
 - **Boss Drops:** Shows the seed-based spell drops from the Alchemist, Pyramid, Triangle, and Dragon bosses. Wands dropped from bosses depend on the pixel where they were defeated, but spell drops are based only on the seed, so the dragon drops show the wand which will drop if the dragon is defeated before it moves from where it spawns. Some boss wand drops are available with local search.
 - **Fungal Shifts:** A side menu shows all fungal shifts for the current seed. Failed shifts and greed shifts are also predicted correctly, fixing some bugs from Noitool.
@@ -61,17 +61,17 @@ If you prefer to run this tool locally instead of using the web version, assumin
 
 ### Search links
 
-Pass `seed` and `q` to open a seed and run a search, for example:
+Pass `q` to run a search when the page opens, for example:
 
-`?seed=12333&q=chainsaw`
+`?q=chainsaw`
 
-The query fills the search box and starts once the initial world is ready,
-using the current search options (including parallel-world range and filters).
-Results use the normal search navigation. Existing `ng`, `gamemode`, and
-`seed=daily` parameters continue to work. A missing or blank `q` does not start
-a search; `q` without a seed only fills the box. Queries are URL-encoded, so
-spaces, Unicode and reserved characters are preserved. Starting another search
-updates `q` without adding a browser history entry.
+The query fills the search box and starts once the last world of the selected
+profile is ready, using the current search options (including parallel-world
+range and filters). If the profile has no world yet, `q` only fills the box.
+The world always comes from the profile: `seed`, `ng` and `gamemode` in the URL
+are ignored. Results use the normal search navigation. Queries are URL-encoded,
+so spaces, Unicode and reserved characters are preserved. Starting another
+search updates `q` without adding a browser history entry.
 
 ### Search Filters
 The search tool supports a variety of filtering options. In the main search field, enter a spell, item, or material you are looking for. This supports a limited number of aliases for common names, but does not currently include detailed search conditions, beyond things like a comma-separated list of spells to find wands with all of them in any order. By default, searching will only search within the current world, near the center of the map. Opening the advanced search will allow for more options:

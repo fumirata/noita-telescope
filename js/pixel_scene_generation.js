@@ -12,7 +12,7 @@ import { appSettings } from './settings.js';
 // This was originally constant but it sometimes needs to be cleared to regenerate the cache...
 export let PIXEL_SCENE_DATA = {};
 export let PIXEL_SCENE_SPAWN_DATA = {}; // Populated during the prescan of pixel scenes, keyed by biome and scene name, used for looking up spawn points during generation without needing to access the image data again
-const PIXEL_SCENE_CANVAS_CACHE = {};
+let PIXEL_SCENE_CANVAS_CACHE = {};
 
 export function injectPixelSceneSpawnData(cachedData) {
 	PIXEL_SCENE_SPAWN_DATA = cachedData;
@@ -46,6 +46,7 @@ const PIXEL_SCENE_AIR_TRANSPARENCY_EXCEPTIONS = {
 
 export async function reloadPixelSceneCache() {
 	PIXEL_SCENE_DATA = {};
+	PIXEL_SCENE_CANVAS_CACHE = {}; // Drawn with the old settings
 	await loadPixelSceneData();
 }
 
@@ -54,7 +55,7 @@ export function getPixelSceneCanvas(pixelScene) {
 	const variantKey = pixelScene.variantKey || '';
 	const key = `${pixelSceneKey}/${variantKey}`;
 	if (PIXEL_SCENE_CANVAS_CACHE[key]) return PIXEL_SCENE_CANVAS_CACHE[key];
-	const pixelSceneData = PIXEL_SCENE_DATA[pixelSceneKey].variants[variantKey];
+	const pixelSceneData = PIXEL_SCENE_DATA[pixelSceneKey]?.variants[variantKey]; // Missing while the cache is being reloaded
 	if (!pixelSceneData) {
 		//console.warn(`Pixel scene data not found for key ${pixelSceneKey} with variant ${variantKey}.`);
 		return null;

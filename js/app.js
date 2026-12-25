@@ -29,6 +29,8 @@ import { renderStars } from './star_decorations.js';
 import { getFungalShifts } from './fungal_shifts.js';
 import { pickAlchemyMaterials } from './alchemy.js';
 import { initMarks, drawMarks, renderMarksList, updateTooltipMarkButton } from './marks.js';
+import { readProfileFields, writeProfileFields } from './profile_fields.js';
+import { activateProfile, addProfile, deleteProfile, getActiveProfileId, getInitialProfileId, listProfiles, onProfilesChangedElsewhere, renameProfile, saveActiveProfile } from './profiles.js';
 
 // Noita world seeds are unsigned 32-bit integers
 const MAX_SEED = 4294967295;
@@ -159,6 +161,8 @@ export const app = {
 	worldsInView: new Set(),
 	gameMode: 'normal', // or nightmare
 	pendingURLSearch: null,
+	profileWorld: null, // World saved in the profile being opened: { seed, ng }
+	openingProfile: false, // Set while the page doesn't match the active profile yet
 
 	init() {
 		this.canvas = document.getElementById('canvas');
@@ -186,8 +190,6 @@ export const app = {
 		this.initUnlocks();
 		this.initRegions();
 		initMarks(this);
-		// Wow do I hate async/await
-		this.preload().then(async () => await this.loadFromURLParams());
 
 		// Menu Toggles
 		document.querySelector('.adv-toggle').onclick = () => this.toggleAdvancedSearch();
@@ -232,10 +234,6 @@ export const app = {
 					document.getElementById('seed').value = this.seed;
 					this.ngPlusCount = 0;
 					document.getElementById('ng').value = 0;
-					const url = new URL(window.location.href);
-					url.searchParams.set('seed', 'daily');
-					url.searchParams.set('ng', '0');
-					window.history.replaceState({}, '', url.toString());
 					// Set all unlocks
 					//const list = document.getElementById('unlocks-list');
 					//list.querySelectorAll('input').forEach(c => c.checked = true);
@@ -298,9 +296,6 @@ export const app = {
 			else if (value > MAX_SEED) value = MAX_SEED;
 			document.getElementById('seed').value = value;
 			//this.saveSettings();
-			const url = new URL(window.location.href);
-			url.searchParams.set('seed', value);
-			window.history.replaceState({}, '', url.toString());
 			if (this.isDaily) {
 				this.isDaily = false; // Clear daily run mode if seed is manually changed
 				this.unlocksChanged = true; // Flag to update unlocks based on checkboxes instead of daily run
@@ -322,9 +317,6 @@ export const app = {
 			else if (value > 28) value = 28;
 			document.getElementById('ng').value = value;
 			//this.saveSettings();
-			const url = new URL(window.location.href);
-			url.searchParams.set('ng', value);
-			window.history.replaceState({}, '', url.toString());
 			// Do not clear daily run flag
 			this.perkSimulationRetention = 'taken-perks';
 			this.saveSettings();
@@ -334,13 +326,6 @@ export const app = {
 		document.getElementById('gen-btn').onclick = () => this.generate(true, true);
 
 		document.getElementById('game-mode').onchange = () => {
-			const url = new URL(window.location.href);
-			if (document.getElementById('game-mode').value === 'nightmare') {
-				url.searchParams.set('gamemode', 'nightmare');
-			} else {
-				url.searchParams.delete('gamemode');
-			}
-			window.history.replaceState({}, '', url.toString());
 			this.saveSettings();
 			this.generate(true, true);
 		};
@@ -401,19 +386,7 @@ export const app = {
 			this.generate(true, true);
 		};
 		document.getElementById('custom-art').onchange = async () => {
-			if (!document.getElementById('custom-art').checked) {
-				this.surfaceOverlay = null;
-				this.surfaceOverlayPW = null;
-				this.surfaceOverlayPWAddition = null;
-				this.surfaceOverlayNGP = null;
-				this.surfaceOverlayNGPPW = null;
-				this.surfaceOverlayNGPPWAddition = null;
-				this.surfaceOverlayNightmare = null;
-				this.surfaceOverlayNightmarePW = null;
-			}
-			else {
-				await this.getSurfaceOverlays();
-			}
+			await this.updateCustomArt();
 			this.saveSettings();
 			this.draw();
 		}
@@ -475,14 +448,7 @@ export const app = {
 			this.draw();
 		};
 		document.getElementById('visited-coalmine-alt-shrine').onchange = () => {
-			// TODO: Need to sync this in search settings
-			const value = document.getElementById('visited-coalmine-alt-shrine').checked;
-			if (value) {
-				COALMINE_ALT_SCENES["g_pixel_scene_02"][0].prob = 0.0;
-			}
-			else {
-				COALMINE_ALT_SCENES["g_pixel_scene_02"][0].prob = 0.5;
-			}
+			this.updateCoalmineAltShrine();
 			this.saveSettings();
 			// Do full regen just in case?
 			this.generate(true, true);
@@ -970,6 +936,11 @@ export const app = {
 
 		// Search radius
 		//this.initSingleSlider('search-radius', 1, 1000, 1, 20);
+
+		this.initProfiles();
+		// Loads the profile first, so all the controls have to be set up by now
+		// Wow do I hate async/await
+		this.preload().then(() => this.openInitialWorld()).finally(() => this.setProfileControlsDisabled(false));
 	},
 
 	setLoading(show, text = "Generating...") {
@@ -1009,7 +980,7 @@ export const app = {
 			div.className = 'region-item';
 			const cb = document.createElement('input');
 			cb.type = 'checkbox'; cb.value = key; cb.id = `region-${key}`;
-			cb.checked = GENERATOR_CONFIG[key].enabled;
+			cb.checked = cb.defaultChecked = GENERATOR_CONFIG[key].enabled;
 			const label = document.createElement('label');
 			label.htmlFor = `region-${key}`;
 			label.innerText = GENERATOR_CONFIG[key].name;
@@ -1453,7 +1424,7 @@ export const app = {
 
 	async preload() {
 		this.setLoading(true, "Loading Assets...");
-		this.loadSettings();
+		this.openProfile(getInitialProfileId());
 		await loadTranslations();
 		try {
 			this.baseBiomeMapNG0 = await loadPNG('../data/biome_maps/biome_map.png');
@@ -1483,6 +1454,7 @@ export const app = {
 		document.getElementById('ng').disabled = true;
 		document.getElementById('pw').disabled = true;
 		document.getElementById('pw-vertical').disabled = true;
+		this.setProfileControlsDisabled(true);
 		if (this.unlocksChanged) tiles = true; // Just regenerate everything ugh
 		this.setLoading(true, tiles ?  "Generating Tiles..." : "Scanning Parallel World..." );
 
@@ -1713,6 +1685,7 @@ export const app = {
 		document.getElementById('ng').disabled = false;
 		document.getElementById('pw').disabled = false;
 		document.getElementById('pw-vertical').disabled = false;
+		this.setProfileControlsDisabled(false);
 		this.runURLSearch();
 	},
 
@@ -1870,6 +1843,22 @@ export const app = {
 			this.recolorOffscreenHellBuffer[i*3+2] = recolor & 0xFF;
 		}
 		ctxHell.putImageData(hellData, 0, 0);
+	},
+
+	async updateCustomArt() {
+		if (!document.getElementById('custom-art').checked) {
+			this.surfaceOverlay = null;
+			this.surfaceOverlayPW = null;
+			this.surfaceOverlayPWAddition = null;
+			this.surfaceOverlayNGP = null;
+			this.surfaceOverlayNGPPW = null;
+			this.surfaceOverlayNGPPWAddition = null;
+			this.surfaceOverlayNightmare = null;
+			this.surfaceOverlayNightmarePW = null;
+		}
+		else {
+			await this.getSurfaceOverlays();
+		}
 	},
 
 	async getSurfaceOverlays() {
@@ -3097,70 +3086,34 @@ export const app = {
 		status.textContent = lines.join('\n');
 	},
 
-	saveSettings() {
-		const settings = {
-			//seed: document.getElementById('seed').value,
-			//ngPlusCount: document.getElementById('ng').value,
-			//pw: document.getElementById('pw').value,
-			//pwVertical: document.getElementById('pw-vertical').value,
-			noMoreShuffle: document.getElementById('no-more-shuffle').checked,
-			greedCurse: document.getElementById('greed-curse').checked,
-			extraItemsInHolyMountain: parseInt(document.getElementById('extra-shop-items').value),
-			skipCosmeticScenes: document.getElementById('skip-cosmetic-scenes').checked,
-			showWandSpriteRarity: document.getElementById('show-wand-sprite-rarity').checked,
-			visitedCoalmineAltShrine: document.getElementById('visited-coalmine-alt-shrine').checked,
-			excludeTaikasauva: document.getElementById('exclude-taikasauva').checked,
-			recolorMaterials: document.getElementById('recolor-materials').checked,
-			clearSpawnPixels: document.getElementById('clear-spawn-pixels').checked,
-			customArt: document.getElementById('custom-art').checked,
-			enableStaticPixelScenes: document.getElementById('enable-static-pixel-scenes').value,
-			hidePois: document.getElementById('debug-hide-pois').checked,
-			poiScale: Number.parseFloat(document.getElementById('debug-poi-scale').value),
-			scalePoisWithZoom: document.getElementById('debug-pois-zoom').checked,
-			highlightPoiScale: Number.parseFloat(document.getElementById('debug-highlight-poi-scale').value),
-			scaleHighlightedPoisWithZoom: document.getElementById('debug-highlight-pois-zoom').checked,
-			originalBiomeMap: document.getElementById('debug-original-biome-map').checked,
-			enableEdgeNoise: document.getElementById('enable-edge-noise').checked,
-			blockEdgeSpawns: document.getElementById('debug-block-edge-spawns').checked,
-			edgeNoiseDebug: document.getElementById('debug-edge-noise').checked,
-			overlayMode: document.getElementById('debug-biome-overlay-mode').value,
-			showTileBounds: document.getElementById('debug-show-tile-bounds').checked,
-			showPath: document.getElementById('debug-show-path').checked,
-			showEnemies: document.getElementById('show-enemy-spawns').checked,
-			enableHamisHints: document.getElementById('enable-hamis-hints').checked,
-			gameMode: document.getElementById('game-mode').value,
-			ewEnabled: document.getElementById('ew-enabled').checked,
-			ewPeerIds: document.getElementById('ew-peer-ids').value,
-			ewIndependentPerks: document.getElementById('ew-independent-perks').checked,
-			ewSameLoadout: document.getElementById('ew-same-loadout').checked,
+	updateCoalmineAltShrine() {
+		// TODO: Need to sync this in search settings
+		const visited = document.getElementById('visited-coalmine-alt-shrine').checked;
+		COALMINE_ALT_SCENES["g_pixel_scene_02"][0].prob = visited ? 0.0 : 0.5;
+	},
+
+	// Everything a profile stores, except the world
+	collectSettings() {
+		return {
+			...readProfileFields(),
+			// From the uploaded flags folder, these have no control on the page
 			spellFlags: appSettings.spellFlags,
-			//smallPois: document.getElementById('debug-small-pois').checked,
-			//fixHolyMountainEdgeNoise: document.getElementById('debug-fix-holy-mountain-edge-noise').checked,
-			excludeEdgeCases: document.getElementById('exclude-edge-cases').checked,
-			//extraRerolls: parseInt(document.getElementById('debug-extra-rerolls').value),
-			//rngInfo: document.getElementById('debug-rng-info').checked,
-			accessibilityMode: document.getElementById('accessibility-mode').checked,
-			simplePoiSymbols: document.getElementById('debug-simple-poi-symbols').checked,
 			sunGem: appSettings.sunGem,
 			darksunGem: appSettings.darksunGem,
 			sunState: appSettings.sunState,
 			darksunState: appSettings.darksunState,
-			moonCorruptState: appSettings.moonCorruptState,
-			darkmoonCorruptState: appSettings.darkmoonCorruptState,
 		};
-		// Unlock settings
-		const unlockSettings = {};
-		for (const unlock of Object.keys(UNLOCKABLES)) {
-			settings[`unlock_${unlock}`] = document.getElementById(`unlock-${unlock}`).checked;
-			unlockSettings[unlock] = document.getElementById(`unlock-${unlock}`).checked;
-		}
-		// Region settings
-		for (const region of Object.keys(GENERATOR_CONFIG)) {
-			// Only include regions with tiles
-			if (!GENERATOR_CONFIG[region].wangFile) continue;
-			settings[`region_${region}`] = document.getElementById(`region-${region}`).checked;
-		}
-		// Daily run nonsense
+	},
+
+	// Call after changing a setting: updates the workers and saves to the active profile
+	saveSettings() {
+		this.syncSettings();
+		this.saveProfile();
+	},
+
+	syncSettings() {
+		const settings = this.collectSettings();
+		// The daily run has everything unlocked. This is not saved to the profile.
 		if (this.isDaily) {
 			for (const unlock of Object.keys(UNLOCKABLES)) {
 				settings[`unlock_${unlock}`] = true;
@@ -3171,146 +3124,163 @@ export const app = {
 		syncSettingsToSearchWorker();
 		syncSettingsToWorldWorker();
 		syncSettingsToOverlayWorker();
-		// Restore real settings to save in case they were overwritten for daily run
-		if (this.isDaily) {
-			for (const unlock of Object.keys(UNLOCKABLES)) {
-				settings[`unlock_${unlock}`] = unlockSettings[unlock];
-			}
-		}
-		// Remember the last world, so opening the page without a seed in the URL brings it back.
-		// Kept out of updateSettings above: the workers get the seed with each request instead.
-		const seedText = document.getElementById('seed').value;
-		if (this.isDaily) {
-			settings.lastSeed = 'daily';
-		} else if (seedText !== '' && !Number.isNaN(Number.parseInt(seedText, 10))) {
-			settings.lastSeed = Number.parseInt(seedText, 10);
-		} else {
-			// Nothing entered yet (settings saved during startup): keep the stored seed
-			settings.lastSeed = this.getStoredLastWorld()?.lastSeed;
-		}
-		if (settings.lastSeed !== undefined) {
-			settings.lastNgPlusCount = Number.parseInt(document.getElementById('ng').value, 10) || 0;
-		}
-		localStorage.setItem('noitaTelescopeSettings', JSON.stringify(settings));
-		console.log("Settings saved.");
-		//console.log(settings);
 	},
 
-	getStoredLastWorld() {
+	saveProfile() {
+		if (this.openingProfile) return;
+		const seed = this.isDaily ? 'daily' : Number.parseInt(document.getElementById('seed').value, 10);
+		const ng = Number.parseInt(document.getElementById('ng').value, 10) || 0;
+		// No seed entered yet (e.g. during startup): keep the stored world
+		saveActiveProfile(this.collectSettings(), Number.isNaN(seed) ? null : { seed, ng });
+	},
+
+	// Makes a profile the active one and applies its settings, but doesn't open its world
+	openProfile(id) {
+		const profile = activateProfile(id);
+		if (!profile) return false;
+		const settings = profile.settings;
+		this.profileWorld = profile.world;
+		const wasShowingMissing = document.getElementById('progress-show-missing').checked;
+		writeProfileFields(settings);
+
+		// State kept outside of the controls
+		for (const id of ['debug-poi-scale', 'debug-highlight-poi-scale']) {
+			document.getElementById(`${id}-value`).textContent = `${Number.parseFloat(document.getElementById(id).value).toFixed(1)}x`;
+		}
+		const showMissing = document.getElementById('progress-show-missing');
+		if (showMissing.checked !== wasShowingMissing) showMissing.dispatchEvent(new Event('change'));
+		this.updateEwUI();
+		this.updateCoalmineAltShrine();
+		for (const region of Object.keys(GENERATOR_CONFIG)) {
+			const checkbox = document.getElementById(`region-${region}`);
+			if (checkbox) GENERATOR_CONFIG[region].enabled = checkbox.checked;
+		}
+		this.perks = {
+			noMoreShuffle: document.getElementById('no-more-shuffle').checked,
+			greedCurse: document.getElementById('greed-curse').checked,
+			extraShopItems: parseInt(document.getElementById('extra-shop-items').value) || 0,
+		};
+		this.skipCosmeticScenes = document.getElementById('skip-cosmetic-scenes').checked;
+		this.excludeTaikasauva = document.getElementById('exclude-taikasauva').checked;
+		this.excludeEdgeCases = document.getElementById('exclude-edge-cases').checked;
+		appSettings.spellFlags = settings.spellFlags ?? [];
+		for (const flag of ['sunGem', 'darksunGem', 'sunState', 'darksunState']) {
+			appSettings[flag] = settings[flag] ?? false;
+		}
+		updateUsedSpellProgress(appSettings.spellFlags);
+
+		this.unlocksChanged = true;
+		this.syncSettings();
+		this.updateProfileList();
+		return true;
+	},
+
+	// Switches to another profile and opens its world, or stays in the current one if it has none
+	async switchProfile(id) {
+		this.setProfileControlsDisabled(true);
+		this.openingProfile = true;
 		try {
-			const settings = JSON.parse(localStorage.getItem('noitaTelescopeSettings') || '{}');
-			if (settings.lastSeed === undefined || settings.lastSeed === null) return null;
-			return { lastSeed: settings.lastSeed, lastNgPlusCount: settings.lastNgPlusCount ?? 0, gameMode: settings.gameMode };
-		} catch (e) {
-			return null;
+			const pixelSceneOptions = () => ['clear-spawn-pixels', 'recolor-materials'].map(id => document.getElementById(id).checked)
+				.concat(document.getElementById('enable-static-pixel-scenes').value).join();
+			const oldPixelSceneOptions = pixelSceneOptions();
+			const hadCustomArt = document.getElementById('custom-art').checked;
+			this.pendingURLSearch = null;
+			if (!this.openProfile(id)) return;
+
+			await this.loadProfileWorld();
+			if (document.getElementById('custom-art').checked !== hadCustomArt) await this.updateCustomArt();
+			if (pixelSceneOptions() !== oldPixelSceneOptions) await reloadPixelSceneCache();
+
+			this.openingProfile = false;
+			this.unlocksChanged = true;
+			this.perkSimulationRetention = 'none';
+			this.saveSettings();
+			if (document.getElementById('seed').value === '') {
+				this.draw();
+				return;
+			}
+			await this.generate(true, true);
+		} finally {
+			this.openingProfile = false;
+			this.setProfileControlsDisabled(false);
 		}
 	},
 
-	loadSettings() {
-		const settingsStr = localStorage.getItem('noitaTelescopeSettings');
-		if (settingsStr) {
-			try {
-				const settings = JSON.parse(settingsStr);
-				//document.getElementById('seed').value = settings.seed || '';
-				//document.getElementById('ng').value = settings.ngPlusCount || 0;
-				//document.getElementById('pw').value = settings.pw || 0;
-				//document.getElementById('pw-vertical').value = settings.pwVertical || 0;
-				document.getElementById('no-more-shuffle').checked = settings.noMoreShuffle || false;
-				document.getElementById('greed-curse').checked = settings.greedCurse || false;
-				document.getElementById('extra-shop-items').value = parseInt(settings.extraItemsInHolyMountain) || 0;
-				document.getElementById('skip-cosmetic-scenes').checked = settings.skipCosmeticScenes || false;
-				document.getElementById('show-wand-sprite-rarity').checked = settings.showWandSpriteRarity || false; 
-				document.getElementById('visited-coalmine-alt-shrine').checked = settings.visitedCoalmineAltShrine || false;
-				document.getElementById('exclude-taikasauva').checked = settings.excludeTaikasauva || false;
-				document.getElementById('recolor-materials').checked = settings.recolorMaterials || false;
-				document.getElementById('clear-spawn-pixels').checked = settings.clearSpawnPixels || false;
-				document.getElementById('custom-art').checked = settings.customArt || false;
-				document.getElementById('enable-static-pixel-scenes').value = settings.enableStaticPixelScenes || 'none';
-				document.getElementById('debug-hide-pois').checked = settings.hidePois || false;
-				document.getElementById('debug-poi-scale').value = settings.poiScale || 1;
-				document.getElementById('debug-poi-scale-value').textContent = `${Number.parseFloat(document.getElementById('debug-poi-scale').value).toFixed(1)}x`;
-				document.getElementById('debug-pois-zoom').checked = settings.scalePoisWithZoom || false;
-				document.getElementById('debug-highlight-poi-scale').value = settings.highlightPoiScale || 1;
-				document.getElementById('debug-highlight-poi-scale-value').textContent = `${Number.parseFloat(document.getElementById('debug-highlight-poi-scale').value).toFixed(1)}x`;
-				document.getElementById('debug-highlight-pois-zoom').checked = settings.scaleHighlightedPoisWithZoom ?? true;
-				document.getElementById('debug-original-biome-map').checked = settings.originalBiomeMap || false;
-				document.getElementById('enable-edge-noise').checked = settings.enableEdgeNoise || false;
-				document.getElementById('debug-block-edge-spawns').checked = settings.blockEdgeSpawns || false;
-				document.getElementById('debug-edge-noise').checked = settings.edgeNoiseDebug || false;
-				document.getElementById('debug-biome-overlay-mode').value = settings.overlayMode || 'none';
-				document.getElementById('debug-show-tile-bounds').checked = settings.showTileBounds || false;
-				document.getElementById('debug-show-path').checked = settings.showPath || false;
-				document.getElementById('show-enemy-spawns').checked = settings.showEnemies || false;
-				document.getElementById('enable-hamis-hints').checked = settings.enableHamisHints || false;
-				document.getElementById('game-mode').value = settings.gameMode || 'normal';
-				document.getElementById('ew-enabled').checked = settings.ewEnabled || false;
-				document.getElementById('ew-peer-ids').value = settings.ewPeerIds ?? settings.ewPeerId ?? ''; // ewPeerId: single id saved by older versions
-				document.getElementById('ew-independent-perks').checked = settings.ewIndependentPerks ?? true;
-				document.getElementById('ew-same-loadout').checked = settings.ewSameLoadout || false;
-				this.updateEwUI();
-				//document.getElementById('debug-small-pois').checked = settings.smallPois || false;
-				//document.getElementById('debug-fix-holy-mountain-edge-noise').checked = settings.fixHolyMountainEdgeNoise || false;
-				document.getElementById('exclude-edge-cases').checked = settings.excludeEdgeCases || false;
-				//document.getElementById('debug-extra-rerolls').value = settings.extraRerolls || 0;
-				//document.getElementById('debug-rng-info').checked = settings.rngInfo || false;
-				document.getElementById('accessibility-mode').checked = settings.accessibilityMode || false;
-				document.getElementById('debug-simple-poi-symbols').checked = settings.simplePoiSymbols || false;
-				// Unlock settings
-				for (const unlock of Object.keys(UNLOCKABLES)) {
-					document.getElementById(`unlock-${unlock}`).checked = settings[`unlock_${unlock}`];
-				}
-				// Region settings. Migrate pre-rename keys into their current XML-filename
-				// equivalents so users who had enabled/disabled biomes under the old names
-				// don't silently lose those biomes from rendering after the rename.
-				const REGION_KEY_MIGRATIONS = {
-					tower_coalmine: 'solid_wall_tower_1',
-					tower_excavationsite: 'solid_wall_tower_2',
-					tower_snowcave: 'solid_wall_tower_3',
-					tower_snowcastle: 'solid_wall_tower_4',
-					tower_fungicave: 'solid_wall_tower_5',
-					tower_rainforest: 'solid_wall_tower_6',
-					tower_vault: 'solid_wall_tower_7',
-					tower_crypt: 'solid_wall_tower_8',
-					tower_end: 'solid_wall_tower_9',
-					snowchasm: 'winter_caves',
-				};
-				for (const [oldKey, newKey] of Object.entries(REGION_KEY_MIGRATIONS)) {
-					if (settings[`region_${newKey}`] === undefined && settings[`region_${oldKey}`] !== undefined) {
-						settings[`region_${newKey}`] = settings[`region_${oldKey}`];
-					}
-				}
-				for (const region of Object.keys(GENERATOR_CONFIG)) {
-					// Only include regions with tiles
-					if (!GENERATOR_CONFIG[region].wangFile) continue;
-					// Missing saved value (e.g. a biome added since the settings were last
-					// saved) keeps the code-default enabled state from generator_config.js.
-					const saved = settings[`region_${region}`];
-					if (saved === undefined) continue;
-					document.getElementById(`region-${region}`).checked = saved;
-					GENERATOR_CONFIG[region].enabled = saved;
-				}
-				this.perks = {
-					noMoreShuffle: settings.noMoreShuffle || false,
-					greedCurse: settings.greedCurse || false,
-					extraShopItems: parseInt(settings.extraItemsInHolyMountain) || 0,
-				}
-				// Load spell flags
-				//console.log("Loading spell flags:", settings.spellFlags || []);
-				updateUsedSpellProgress(settings.spellFlags || []);
-				updateSettings(settings);
-				syncSettingsToSearchWorker();
-				syncSettingsToWorldWorker();
-				syncSettingsToOverlayWorker();
-				this.unlocksChanged = true;
-				console.log("Settings loaded successfully.");
-			}
-			catch (e) {
-				console.warn('Failed to load settings:', e);
-			}
+	// Fills in the seed and NG+ count saved in the profile. Returns false if there are none.
+	async loadProfileWorld() {
+		const world = this.profileWorld;
+		if (!world) return false;
+		const isDaily = world.seed === 'daily';
+		const seed = isDaily ? await this.getDailyRunSeed() : world.seed;
+		if (!Number.isInteger(seed)) {
+			alert('Could not get the daily seed.');
+			return false;
 		}
+		this.isDaily = isDaily;
+		document.getElementById('seed').value = seed;
+		document.getElementById('ng').value = world.ng;
+		return true;
 	},
 
-	// Consume the URL search once the requested seed/world is ready. A newer
+	initProfiles() {
+		const select = document.getElementById('profile-select');
+		const activeName = () => select.selectedOptions[0]?.textContent ?? '';
+		select.onchange = () => {
+			const id = select.value;
+			// Save to the old profile first, in case something is not saved yet
+			this.saveProfile();
+			this.switchProfile(id);
+		};
+		document.getElementById('profile-new').onclick = () => {
+			const id = addProfile(prompt('Name of the new profile (starts with the default settings):', 'New profile'));
+			if (!id) return;
+			this.saveProfile();
+			this.switchProfile(id);
+		};
+		document.getElementById('profile-duplicate').onclick = () => {
+			this.saveProfile();
+			const name = prompt('Name of the copy:', `${activeName()} copy`);
+			// The page already shows these settings, so there is nothing to regenerate
+			const id = addProfile(name, this.collectSettings());
+			if (!id) return;
+			activateProfile(id);
+			this.saveProfile();
+			this.updateProfileList();
+		};
+		document.getElementById('profile-rename').onclick = () => {
+			renameProfile(getActiveProfileId(), prompt('New name of the profile:', activeName()));
+			this.updateProfileList();
+		};
+		document.getElementById('profile-delete').onclick = () => {
+			if (!confirm(`Delete the profile "${activeName()}"? This cannot be undone.`)) return;
+			const nextId = deleteProfile(getActiveProfileId());
+			if (nextId) this.switchProfile(nextId);
+		};
+		onProfilesChangedElsewhere(() => this.updateProfileList());
+
+		// Most controls save by themselves, this catches the ones without a handler (like the search
+		// filters). Delayed so that the handlers which adjust other controls have run. Nothing is
+		// written if no setting changed.
+		const saveLater = () => setTimeout(() => this.saveProfile(), 0);
+		for (const type of ['change', 'click', 'focusout']) document.addEventListener(type, saveLater);
+	},
+
+	updateProfileList() {
+		const select = document.getElementById('profile-select');
+		const profiles = listProfiles();
+		select.replaceChildren(...profiles.map(({ id, name }) => new Option(name, id)));
+		select.value = getActiveProfileId();
+	},
+
+	setProfileControlsDisabled(disabled) {
+		for (const id of ['profile-select', 'profile-new', 'profile-duplicate', 'profile-rename', 'profile-delete']) {
+			document.getElementById(id).disabled = disabled;
+		}
+		// There is always at least one profile
+		if (listProfiles().length === 1) document.getElementById('profile-delete').disabled = true;
+	},
+
+	// Consume the URL search once the profile's world is ready. A newer
 	// seed or an edited query must not trigger the previous link's search.
 	runURLSearch() {
 		const request = this.pendingURLSearch;
@@ -3332,64 +3302,31 @@ export const app = {
 		if (url.href !== window.location.href) window.history.replaceState(null, '', url);
 	},
 
-	async loadFromURLParams() {
-		const params = new URLSearchParams(window.location.search);
-		const query = params.get('q');
+	// Opens the profile's last world, then runs the search from the URL, if any.
+	// The world itself only comes from the profile, never from the URL.
+	async openInitialWorld() {
+		const url = new URL(window.location.href);
+		const query = url.searchParams.get('q');
 		if (query !== null) document.getElementById('search-input').value = query;
+		// Left over from old links, where they selected the world
+		for (const param of ['seed', 'ng', 'gamemode']) url.searchParams.delete(param);
+		if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+
 		this.pendingURLSearch = null;
-		if (!params.has('seed')) {
-			// No seed in the URL: reopen the world from last time, if any
-			const last = this.getStoredLastWorld();
-			if (!last) return;
-			params.set('seed', String(last.lastSeed));
-			params.set('ng', String(last.lastNgPlusCount));
-			if (last.gameMode === 'nightmare') params.set('gamemode', 'nightmare');
-		}
+		if (!await this.loadProfileWorld()) return;
 		// Module workers can still be loading their imports when a cached page
 		// is ready to generate. Wait for the handler before sending seed/search data.
-		if (query?.trim()) await Promise.all([searchWorkerReady, worldWorkerReady]);
-
-		async function parseParam(paramName, min, max) {
-			if (!params.has(paramName)) return;
-			if (paramName === 'seed' && params.get(paramName) === 'daily') {
-				// Special case for daily seed
-				app.isDaily = true;
-				return await app.getDailyRunSeed();
+		if (query?.trim()) {
+			await Promise.all([searchWorkerReady, worldWorkerReady]);
+			this.pendingURLSearch = {
+				query,
+				seed: Number.parseInt(document.getElementById('seed').value, 10),
+				ng: Number.parseInt(document.getElementById('ng').value, 10),
+				gameMode: document.getElementById('game-mode').value,
 			};
-			const paramValue = params.get(paramName);
-			const parsed = Number.parseInt(paramValue, 10);
-			if (Number.isNaN(parsed)) {
-				console.warn(`Invalid ${paramName} in URL parameters:`, paramValue);
-				params.delete(paramName);
-				return;
-			}
-			return Math.max(min, Math.min(max, parsed));
-		};
-
-		const seedInt = await parseParam('seed', 0, MAX_SEED);
-		const ngInt = await parseParam('ng', 0, 28);
-
-		let gameMode = 'normal';
-		if (params.has('gamemode')) {
-			gameMode = params.get('gamemode');
 		}
-
-		const newURL = new URL(window.location);
-		newURL.search = params.toString();
-		window.history.replaceState(null, '', newURL);
-
-		if (seedInt === undefined) return;
-		document.getElementById('seed').value = seedInt;
-		document.getElementById('ng').value = ngInt ?? 0;
-		if (gameMode === 'normal' || gameMode === 'nightmare') {
-			document.getElementById('game-mode').value = gameMode;
-		}
-		this.pendingURLSearch = query?.trim() ? {
-			query, seed: seedInt, ng: ngInt ?? 0,
-			gameMode: document.getElementById('game-mode').value,
-		} : null;
 		this.saveSettings();
-		this.generate(true, true);
+		await this.generate(true, true);
 	}
 };
 

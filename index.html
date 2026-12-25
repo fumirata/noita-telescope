@@ -746,6 +746,14 @@
         <h1>Lymm's Telescope</h1>
         <small style="font-size: 10px;">Warning: Not everything implemented, may give incorrect predictions (especially on edges of biomes), <span style="color:#ff4400;">make sure to check your unlocks</span>, etc.</small>
         <h3>Settings</h3>
+        <label for="profile-select" title="A profile holds all the settings on this page and the last opened seed. Changes are saved to the selected profile automatically.">Profile</label>
+        <select id="profile-select" autocomplete="off" style="width: 100%; padding: 5px; box-sizing: border-box;" disabled></select>
+        <div class="btn-group" style="margin-top: 5px;">
+            <button id="profile-new" class="btn-small" title="Create a profile with the default settings" disabled>New</button>
+            <button id="profile-duplicate" class="btn-small" title="Create a profile with the current settings" disabled>Copy</button>
+            <button id="profile-rename" class="btn-small" title="Rename this profile" disabled>Rename</button>
+            <button id="profile-delete" class="btn-small" title="Delete this profile" disabled>Delete</button>
+        </div>
         <label>Seed</label>
         <div style="display: flex; flex-direction: row; align-items: center;">
             <input type="number" id="seed" placeholder="Enter your seed" value="" min="0" max="4294967295" autocomplete="off" title="World seed"> 
