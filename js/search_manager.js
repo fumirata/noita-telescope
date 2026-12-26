@@ -129,15 +129,10 @@ function getSearchFilters() {
 }
 
 const searchWorker = new Worker(new URL('./search_worker.js', import.meta.url), { type: 'module' });
-let resolveSearchWorkerReady;
-export const searchWorkerReady = new Promise(resolve => { resolveSearchWorkerReady = resolve; });
 
 searchWorker.onmessage = async (e) => {
     const msg = e.data;
-    if (msg.type === 'READY') {
-        resolveSearchWorkerReady();
-        return;
-    }
+    if (!searchActive && search.mode === null) return; // Late reply to a search that was cleared
     const bgMode = isBackgroundSearchEnabled();
 
     if (msg.type === 'STATUS' && searchActive) {
@@ -292,7 +287,6 @@ async function updateUIForMatches() {
 export async function performSearch(allowIterative = true, autoNavigate = true) {
     if (!SEARCH_ENABLED) return;
     if (searchActive && allowIterative) return;
-    app.syncSearchQueryToURL();
     
     const searchAllPW = allowIterative && document.getElementById('search-all-pw').checked;
     // Default value of 6 here was causing issues with trying to search only verticals with limit 0
@@ -639,6 +633,14 @@ export function cancelSearch() {
         if (searchNav) searchNav.style.display = 'none';
     }
     */
+}
+
+// Stops the search and clears its text and results
+export function resetSearch() {
+    cancelSearch();
+    if (document.getElementById('cancel-search').style.display !== 'none') cancelSearch(); // The first call keeps the results of a running search
+    document.getElementById('search-input').value = '';
+    document.getElementById('search-results').innerHTML = '';
 }
 
 export function isSearchActive() {

@@ -6,7 +6,7 @@ import { toggleTooltipPinned, updateTooltip } from './tooltip_generator.js';
 import { GENERATOR_CONFIG } from './generator_config.js';
 import { generateBiomeTiles } from './tile_generator.js';
 import { scanSpawnFunctions, getSpecialPoIs, prescanSpawnFunctions } from './poi_scanner.js';
-import { performSearch, navigateSearch, cancelSearch, isSearchActive, isGlobalSearchActive, clearHighlights, performLocalSearch, syncSearchWorkerData, activeLocalSearchArea, syncSettingsToSearchWorker, continueSearchSequence, searchWorkerReady } from './search_manager.js';
+import { performSearch, navigateSearch, cancelSearch, resetSearch, isSearchActive, isGlobalSearchActive, clearHighlights, performLocalSearch, syncSearchWorkerData, activeLocalSearchArea, syncSettingsToSearchWorker, continueSearchSequence } from './search_manager.js';
 import { TIME_UNTIL_LOADING, POI_RADIUS, CHUNK_SIZE, BIOME_EDGE_NOISE_PADDING_PIXELS, VISUAL_TILE_OFFSET_X, VISUAL_TILE_OFFSET_Y, MIN_CAM_Z, SKY_EXTRA_HEIGHT } from './constants.js';
 import { getBiomeAtWorldCoordinates, getMaterialAtWorldCoordinates, getWorldCenter, getWorldSize, getPWLimit, MATERIAL_CONTAINER_TYPES } from './utils.js';
 import { renderWallMessages } from './wall_messages.js';
@@ -18,7 +18,7 @@ import { getPixelSceneCanvas, loadPixelSceneData, reloadPixelSceneCache, PIXEL_S
 import { addStaticPixelScenes } from './static_spawns.js';
 import { NollaPrng } from './nolla_prng.js';
 import { appSettings, updateSettings, updateSettingsFromUI, updateSpellFlags, updateSpecialFlags, parseEwPlayers } from './settings.js';
-import { syncWorldWorkerData, getOrGenerateWorld, syncSettingsToWorldWorker, worldWorkerReady } from './world_manager.js';
+import { syncWorldWorkerData, getOrGenerateWorld, syncSettingsToWorldWorker } from './world_manager.js';
 import { syncOverlayWorkerData, getOrGenerateOverlay, syncSettingsToOverlayWorker, recolorPixelScenes, invalidatePendingOverlays } from './overlay_manager.js';
 import { getBiomeModifiers, getStartingWeather } from './misc_generation.js';
 import { getCauldronState, getCauldronVariation } from './cauldron.js';
@@ -160,7 +160,6 @@ export const app = {
 
 	worldsInView: new Set(),
 	gameMode: 'normal', // or nightmare
-	pendingURLSearch: null,
 	profileWorld: null, // World saved in the profile being opened: { seed, ng }
 	openingProfile: false, // Set while the page doesn't match the active profile yet
 
@@ -1686,7 +1685,6 @@ export const app = {
 		document.getElementById('pw').disabled = false;
 		document.getElementById('pw-vertical').disabled = false;
 		this.setProfileControlsDisabled(false);
-		this.runURLSearch();
 	},
 
 	loadWorld(pwX, pwY) {
@@ -3184,8 +3182,9 @@ export const app = {
 				.concat(document.getElementById('enable-static-pixel-scenes').value).join();
 			const oldPixelSceneOptions = pixelSceneOptions();
 			const hadCustomArt = document.getElementById('custom-art').checked;
-			this.pendingURLSearch = null;
 			if (!this.openProfile(id)) return;
+			resetSearch(); // The search belongs to the old profile's world
+			this.zoomPixel = null;
 
 			await this.loadProfileWorld();
 			if (document.getElementById('custom-art').checked !== hadCustomArt) await this.updateCustomArt();
@@ -3280,51 +3279,14 @@ export const app = {
 		if (listProfiles().length === 1) document.getElementById('profile-delete').disabled = true;
 	},
 
-	// Consume the URL search once the profile's world is ready. A newer
-	// seed or an edited query must not trigger the previous link's search.
-	runURLSearch() {
-		const request = this.pendingURLSearch;
-		if (!request) return;
-		this.pendingURLSearch = null;
-		if (this.seed !== request.seed || this.ngPlusCount !== request.ng
-			|| this.gameMode !== request.gameMode
-			|| document.getElementById('search-input').value !== request.query
-			|| document.getElementById('local-search-mode').value !== 'off') return;
-		performSearch(true, true);
-		this.draw();
-	},
-
-	syncSearchQueryToURL() {
-		const query = document.getElementById('search-input').value;
-		const url = new URL(window.location.href);
-		if (query.trim()) url.searchParams.set('q', query);
-		else url.searchParams.delete('q');
-		if (url.href !== window.location.href) window.history.replaceState(null, '', url);
-	},
-
-	// Opens the profile's last world, then runs the search from the URL, if any.
-	// The world itself only comes from the profile, never from the URL.
+	// Opens the profile's last world, if any
 	async openInitialWorld() {
+		// Old links selected the world and search in the URL. These are ignored now.
 		const url = new URL(window.location.href);
-		const query = url.searchParams.get('q');
-		if (query !== null) document.getElementById('search-input').value = query;
-		// Left over from old links, where they selected the world
-		for (const param of ['seed', 'ng', 'gamemode']) url.searchParams.delete(param);
+		for (const param of ['seed', 'ng', 'gamemode', 'q']) url.searchParams.delete(param);
 		if (url.href !== window.location.href) window.history.replaceState(null, '', url);
 
-		this.pendingURLSearch = null;
 		if (!await this.loadProfileWorld()) return;
-		// Module workers can still be loading their imports when a cached page
-		// is ready to generate. Wait for the handler before sending seed/search data.
-		if (query?.trim()) {
-			await Promise.all([searchWorkerReady, worldWorkerReady]);
-			this.pendingURLSearch = {
-				query,
-				seed: Number.parseInt(document.getElementById('seed').value, 10),
-				ng: Number.parseInt(document.getElementById('ng').value, 10),
-				gameMode: document.getElementById('game-mode').value,
-			};
-		}
 		this.saveSettings();
 		await this.generate(true, true);
 	}
